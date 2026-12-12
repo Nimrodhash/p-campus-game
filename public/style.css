@@ -133,7 +133,7 @@ input:focus { border-color: var(--yellow); }
 .hint {
   position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88%;
   background: rgba(8, 12, 28, 0.82); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px;
-  font-size: 14px; text-align: center; pointer-events: none; transition: opacity 0.25s; backdrop-filter: blur(6px);
+  font-size: 13px; line-height: 1.4; text-align: center; pointer-events: none; transition: opacity 0.25s; backdrop-filter: blur(6px);
 }
 .hint.off { opacity: 0; }
 .toast {
@@ -185,3 +185,13 @@ input:focus { border-color: var(--yellow); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- תוספות: כפתורי HUD, טוסט צבעוני, מגע ---------- */
+.hud-btns { display: flex; gap: 6px; }
+.toast.good { background: rgba(38, 170, 100, 0.95); }
+.toast.warn { background: rgba(255, 176, 32, 0.96); color: #2a1c00; }
+body { -webkit-touch-callout: none; }
+#screen-game, #screen-game * { -webkit-user-select: none; user-select: none; }
+.stage, .dpad button, .icon-btn { touch-action: manipulation; }
+.stage { touch-action: none; }
+.dpad button { min-width: 64px; min-height: 54px; }

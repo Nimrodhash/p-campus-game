@@ -66,6 +66,9 @@ export const sfx = {
   over() {
     [392, 330, 262, 196].forEach((f, i) => tone(f, i * 0.16, 0.3, 'triangle', 0.13));
   },
+  coffee() {
+    [660, 880].forEach((f, i) => tone(f, i * 0.07, 0.14, 'sine', 0.12));
+  },
   isMuted: () => muted,
   setMuted(v) {
     muted = v;
@@ -76,3 +79,12 @@ export const sfx = {
     }
   },
 };
+
+/** רטט קצר בנייד (בדפדפנים שתומכים). לא תלוי בהשתקה. */
+export function haptic(pattern) {
+  try {
+    if (navigator.vibrate) navigator.vibrate(pattern);
+  } catch (e) {
+    /* ignore */
+  }
+}

@@ -30,7 +30,7 @@ export const ROW_KIND = [
 export const ROW_DIR = { 1: -1, 2: 1, 3: 1, 4: -1, 6: 1, 7: -1, 8: -1, 9: 1, 10: -1 };
 
 // סדר הפעלת הנתיבים: בסיבוב 1 פעילים הראשונים, ובכל סיבוב נוסף נתיב
-const LANE_ORDER = [8, 4, 2, 7, 9, 3, 6, 10, 1];
+const LANE_ORDER = [8, 7, 4, 2, 9, 3, 6, 10, 1];
 
 export const PLAYER_COLOR = '#ff5a36';
 export const CAR_COLORS = [
@@ -50,20 +50,70 @@ export function rowY(r) {
   return (r + 1.5) * T;
 }
 
+// ---------- עקומת קושי ----------
+// שלושת הסיבובים הראשונים מתונים בכוונה: מעט נתיבים, תנועה איטית, הרבה חניות וזמן נדיב.
+
 export function activeLanes(round) {
-  return LANE_ORDER.slice(0, Math.min(LANE_ORDER.length, 3 + round));
+  return LANE_ORDER.slice(0, Math.min(LANE_ORDER.length, round + 2));
 }
 
 export function roundTime(round) {
-  return Math.max(16, 34 - 2 * (round - 1));
+  if (round <= 3) return [45, 40, 37][round - 1];
+  return Math.max(16, 34 - 2 * (round - 4));
 }
 
 export function freeStallCount(round) {
-  if (round <= 1) return 4;
-  if (round <= 3) return 3;
+  if (round <= 4) return [6, 5, 4, 3][round - 1];
   return 2;
 }
 
 export function trafficSpeedFactor(round) {
-  return Math.min(1 + 0.06 * (round - 1), 1.9);
+  if (round <= 3) return [0.62, 0.78, 0.92][round - 1];
+  return Math.min(1 + 0.07 * (round - 4), 1.9);
 }
+
+/** כמה מכוניות בנתיב */
+export function carsPerLane(round) {
+  if (round <= 2) return 2;
+  if (round <= 5) return 3;
+  return Math.random() < 0.5 ? 4 : 3;
+}
+
+/** כמה סלחני גודל אזור הפגיעה (קטן יותר = קל יותר) */
+export function hitScale(round) {
+  return [0.84, 0.9, 0.95][round - 1] || 1;
+}
+
+/** אזהרות חינם (פגיעה בלי קנס) בכל סיבוב */
+export function freeHits(round) {
+  return round <= 2 ? 1 : 0;
+}
+
+/** שניות עד גניבת החנייה הראשונה, וטווח המרווח בין גניבות. בסיבוב 1 אין גניבות. */
+export function stealPlan(round) {
+  if (round <= 1) return null;
+  if (round === 2) return { first: [9, 12], gap: [10, 14] };
+  if (round === 3) return { first: [7, 10], gap: [8, 12] };
+  const k = Math.max(0.55, 1 - 0.05 * (round - 4));
+  return { first: [5 * k, 7 * k], gap: [5 * k, 9 * k] };
+}
+
+export const COFFEE_SECONDS = 3;
+export const COFFEE_POINTS = 50;
+export const coffeeCount = (round) => (round <= 3 ? 2 : 1);
+
+export const ROUND_NAMES = {
+  1: 'יום פתוח',
+  2: 'שבוע הרשמה',
+  3: 'תקופת מבחנים',
+  4: 'מועד ב׳',
+  5: 'יום גשום',
+  6: 'עומס סוף סמסטר',
+};
+export const roundName = (r) => ROUND_NAMES[r] || 'מצב דוקטורט';
+
+export const ROUND_HINTS = {
+  1: 'ברוכים הבאים ליום הפתוח! הגע לשלט P כחול. המרצים חוצים בלי להסתכל, וקפה ☕ במדשאה מוסיף זמן.',
+  2: 'שבוע הרשמה: סטודנטים גונבים חניות. כשה-P נהיה אדום, מישהו עומד לתפוס אותו, אז תמהר.',
+  3: 'תקופת מבחנים: יותר תנועה בכבישים. אפשר לאסוף קפה ☕ כדי לקנות עוד זמן.',
+};

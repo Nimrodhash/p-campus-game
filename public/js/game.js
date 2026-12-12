@@ -5,9 +5,10 @@ import {
   T, COLS, START_ROW, START_COL, MAX_FINES, W, H, ROW_KIND, ROW_DIR,
   PLAYER_COLOR, CAR_COLORS, CAR_TYPES,
   lerp, rand, pick, rowY, activeLanes, roundTime, freeStallCount, trafficSpeedFactor,
+  carsPerLane, hitScale, freeHits, stealPlan, coffeeCount, COFFEE_SECONDS, COFFEE_POINTS, roundName,
 } from './config.js';
 import * as Art from './art.js';
-import { sfx } from './audio.js';
+import { sfx, haptic } from './audio.js';
 import { joke } from './jokes.js';
 
 const HOP = 0.11; // משך קפיצה בין משבצות (שניות)
@@ -31,6 +32,10 @@ export class Game {
     this.floaters = [];
     this.shake = 0;
     this.flash = 0;
+    this.paused = false;
+    this.pickups = [];
+    this.hitsLeft = 0;
+    this.carSayT = 3;
     this.score = 0;
     this.round = 1;
     this.fines = 0;
@@ -72,12 +77,34 @@ export class Game {
   newRound() {
     this.buildLanes();
     this.buildStalls();
+    this.buildPickups();
     this.resetPlayer();
     this.roundTotal = roundTime(this.round);
     this.timeLeft = this.roundTotal;
-    this.stealT = rand(4, 6);
+    const plan = stealPlan(this.round);
+    this.stealT = plan ? rand(plan.first[0], plan.first[1]) : Infinity;
+    this.hitsLeft = freeHits(this.round);
+    this.carSayT = rand(2, 4);
     this._lastTick = -1;
+    this.floaters.push(
+      { x: W / 2, y: 6.2 * T, text: `סיבוב ${this.round}`, life: 2.4, max: 2.4, color: '#ffffff', size: 46, vy: 0 },
+      { x: W / 2, y: 6.2 * T + 42, text: roundName(this.round), life: 2.4, max: 2.4, color: '#ffd23f', size: 26, vy: 0 },
+    );
     this.setState('ready');
+  }
+
+  stop() {
+    this.paused = false;
+    this.setState('idle');
+  }
+
+  buildPickups() {
+    const cols = [...Array(COLS).keys()].filter((c) => c !== START_COL);
+    for (let i = cols.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cols[i], cols[j]] = [cols[j], cols[i]];
+    }
+    this.pickups = cols.slice(0, coffeeCount(this.round)).map((col) => ({ col, row: 5, got: false }));
   }
 
   makePlayer() {
@@ -104,7 +131,7 @@ export class Game {
       const dir = ROW_DIR[row];
       const lane = { row, kind, dir, active: active.has(row), items: [] };
       if (lane.active && kind === 'road') {
-        const n = this.round >= 5 && Math.random() < 0.5 ? 4 : 3;
+        const n = carsPerLane(this.round);
         const speed = Math.min((1.5 + Math.random() * 1.4) * f, 4.4);
         lane.speed = speed;
         const gap = ROAD_LOOP / n;
@@ -197,6 +224,7 @@ export class Game {
   // ---------- עדכון ----------
 
   update(dtRaw) {
+    if (this.paused) return;
     const dt = Math.min(dtRaw, 0.05);
     this.time += dt;
     this.updateTraffic(dt);
@@ -231,10 +259,26 @@ export class Game {
   }
 
   updateTraffic(dt) {
+    this.carSayT -= dt;
+    if (this.carSayT <= 0) {
+      this.carSayT = rand(3, 6);
+      const cands = [];
+      for (const lane of this.lanes) {
+        if (lane.active && lane.kind === 'road') {
+          for (const car of lane.items) if (car.x > 0.8 && car.x < COLS - 1.8) cands.push(car);
+        }
+      }
+      if (cands.length) {
+        const c = pick(cands);
+        c.say = pick(Art.CAR_QUOTES);
+        c.sayT = 1.5;
+      }
+    }
     for (const lane of this.lanes) {
       if (!lane.active) continue;
       if (lane.kind === 'road') {
         for (const car of lane.items) {
+          if (car.sayT > 0) car.sayT -= dt;
           car.x += lane.dir * lane.speed * dt;
           if (lane.dir > 0 && car.x >= -2 + ROAD_LOOP) car.x -= ROAD_LOOP;
           if (lane.dir < 0 && car.x < -2) car.x += ROAD_LOOP;
@@ -248,7 +292,8 @@ export class Game {
           }
           m.pauseIn -= dt;
           if (m.pauseIn <= 0) {
-            m.pauseFor = rand(0.7, 1.3);
+            m.pauseFor = rand(1.1, 1.7);
+            m.quote = pick(Art.LECT_QUOTES);
             m.pauseIn = rand(2.5, 5);
           }
           m.x += lane.dir * lane.speed * dt;
@@ -271,6 +316,7 @@ export class Game {
       p.moving = false;
       p.fx = p.col;
       p.fy = p.row;
+      this.collect();
       if (p.row === 0) {
         this.park();
         return;
@@ -280,6 +326,23 @@ export class Game {
         p.queue = null;
         this.doMove(q[0], q[1]);
       }
+    }
+  }
+
+  collect() {
+    const p = this.player;
+    for (const k of this.pickups) {
+      if (k.got || k.col !== p.col || k.row !== p.row) continue;
+      k.got = true;
+      this.timeLeft += COFFEE_SECONDS;
+      this.score += COFFEE_POINTS;
+      const x = (k.col + 0.5) * T, y = rowY(k.row);
+      this.floaters.push({ x, y: y - 10, text: `+${COFFEE_SECONDS} שניות`, life: 1.1, max: 1.1, color: '#7dffb0', size: 24 });
+      this.puffAt(x, y, 6);
+      this.sparks(x, y, 8);
+      sfx.coffee();
+      haptic(25);
+      this.hooks.onToast && this.hooks.onToast(joke('coffee'), 'good');
     }
   }
 
@@ -299,7 +362,8 @@ export class Game {
   updateSteal(dt) {
     this.stealT -= dt;
     if (this.stealT > 0) return;
-    this.stealT = rand(5, 9) * Math.max(0.55, 1 - 0.05 * (this.round - 1));
+    const plan = stealPlan(this.round);
+    this.stealT = plan ? rand(plan.gap[0], plan.gap[1]) : Infinity;
     const p = this.player;
     const free = [];
     this.stalls.forEach((st, c) => {
@@ -348,6 +412,7 @@ export class Game {
     const p = this.player;
     if (p.invuln > 0 || p.row === 0) return;
     const cx = p.fx + 0.5;
+    const hs = hitScale(this.round);
     const rows = new Set([Math.round(p.fy)]);
     const fr = p.fy - Math.floor(p.fy);
     if (fr > 0.3 && fr < 0.7) {
@@ -359,11 +424,11 @@ export class Game {
       if (!lane || !lane.active) continue;
       if (lane.kind === 'road') {
         for (const car of lane.items) {
-          if (Math.abs(car.x - cx) < 0.92) return this.fine('car', car.x, r);
+          if (Math.abs(car.x - cx) < 0.92 * hs) return this.fine('car', car.x, r);
         }
       } else {
         for (const m of lane.items) {
-          if (Math.abs(m.x - cx) < 0.44) return this.fine('lecturer', m.x, r);
+          if (Math.abs(m.x - cx) < 0.44 * hs) return this.fine('lecturer', m.x, r);
         }
       }
     }
@@ -372,7 +437,10 @@ export class Game {
   // ---------- אירועים ----------
 
   fine(kind) {
-    this.fines++;
+    // בשני הסיבובים הראשונים הפגיעה הראשונה היא אזהרה בלבד
+    const free = kind !== 'time' && this.hitsLeft > 0;
+    if (free) this.hitsLeft--;
+    else this.fines++;
     this.hitKind = kind;
     this.hitT = 0.8;
     this.player.spin = 0;
@@ -383,7 +451,13 @@ export class Game {
     this.sparks((p.fx + 0.5) * T, rowY(p.fy), 18);
     if (kind === 'time') sfx.over();
     else sfx.hit();
-    this.hooks.onToast && this.hooks.onToast(joke(kind), 'bad');
+    haptic([70, 40, 90]);
+    this.floaters.push({
+      x: (p.fx + 0.5) * T, y: rowY(p.fy) - 34, text: kind === 'time' ? 'נגמר הזמן!' : joke('bonk'),
+      life: 1.0, max: 1.0, color: free ? '#ffd23f' : '#ff6a77', size: 30,
+    });
+    if (free) this.hooks.onToast && this.hooks.onToast(joke('warn'), 'warn');
+    else this.hooks.onToast && this.hooks.onToast(joke(kind), 'bad');
     this.setState('hit');
   }
 
@@ -421,6 +495,7 @@ export class Game {
     this.confetti((p.col + 0.5) * T, 1.1 * T, 46);
     this.floaters.push({ x: (p.col + 0.5) * T, y: 1.0 * T, text: `+${gained}`, life: 1.2, max: 1.2, color: '#ffd23f', size: 30 });
     sfx.park();
+    haptic([30, 50, 30, 50, 80]);
     this.setState('parking');
   }
 
@@ -433,7 +508,7 @@ export class Game {
     this.hooks.onHud && this.hooks.onHud({
       score: this.score, round: this.round, fines: this.fines,
       time: Math.max(0, Math.ceil(this.timeLeft)),
-      frac: this.roundTotal ? Math.max(0, this.timeLeft / this.roundTotal) : 1,
+      frac: this.roundTotal ? Math.min(1, Math.max(0, this.timeLeft / this.roundTotal)) : 1,
       ready: this.state === 'ready',
     });
   }
@@ -494,7 +569,7 @@ export class Game {
     this.particles = this.particles.filter((p) => p.life > 0);
     for (const f of this.floaters) {
       f.life -= dt;
-      f.y -= 36 * dt;
+      f.y -= (f.vy === undefined ? 36 : f.vy) * dt;
     }
     this.floaters = this.floaters.filter((f) => f.life > 0);
   }
@@ -523,7 +598,9 @@ export class Game {
     for (const lane of this.lanes) {
       if (lane.active && lane.kind === 'path') this.drawPathLane(lane);
     }
+    this.drawPickups();
     this.drawPlayer();
+    this.drawBubbles();
     this.drawParticles();
 
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -613,6 +690,45 @@ export class Game {
       const x = (m.x + 0.5) * T;
       if (x < -T || x > W + T) continue;
       Art.drawLecturer(ctx, x, y, lane.dir, m.phase, m.v, m.pauseFor > 0);
+    }
+  }
+
+  drawPickups() {
+    const ctx = this.ctx;
+    for (const k of this.pickups) {
+      if (k.got) continue;
+      const x = (k.col + 0.5) * T, y = rowY(k.row);
+      const bob = Math.sin(this.time * 3 + k.col) * 3;
+      const gl = ctx.createRadialGradient(x, y, 2, x, y, 30);
+      gl.addColorStop(0, 'rgba(255,230,120,.65)');
+      gl.addColorStop(1, 'rgba(255,230,120,0)');
+      ctx.fillStyle = gl;
+      ctx.fillRect(x - 32, y - 32, 64, 64);
+      ctx.fillStyle = 'rgba(0,0,0,.22)';
+      ctx.beginPath();
+      ctx.ellipse(x + 2, y + 13, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '30px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('☕', x, y + bob);
+    }
+  }
+
+  drawBubbles() {
+    const ctx = this.ctx;
+    for (const lane of this.lanes) {
+      if (!lane.active) continue;
+      const y = rowY(lane.row);
+      if (lane.kind === 'path') {
+        for (const m of lane.items) {
+          if (m.pauseFor > 0 && m.quote) Art.drawBubble(ctx, (m.x + 0.5) * T, y - 32, m.quote, Math.min(1, m.pauseFor * 4));
+        }
+      } else {
+        for (const car of lane.items) {
+          if (car.sayT > 0 && car.say) Art.drawBubble(ctx, (car.x + 0.5) * T, y - 30, car.say, Math.min(1, car.sayT * 4));
+        }
+      }
     }
   }
 

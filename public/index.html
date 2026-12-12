@@ -40,9 +40,9 @@
       <form class="card" id="nickForm" autocomplete="off">
         <label for="nick">הכינוי שלך (עד 15 תווים)</label>
         <input id="nick" name="nick" maxlength="15" placeholder="למשל: הנהג האחרון" required>
-        <p class="err" id="nickErr" hidden>כתוב כינוי באותיות, מספרים או רווחים.</p>
+        <p class="err" id="nickErr" hidden></p>
         <button type="submit" class="btn primary big" id="btnStart">התחל לנסוע</button>
-        <p class="fine-print">נשמר רק הכינוי והניקוד. אין איסוף של מידע אישי.</p>
+        <p class="fine-print">כל כינוי שייך למי שתפס אותו ראשון, ונשמר במכשיר הזה.<br>נשמר רק הכינוי והניקוד. אין איסוף של מידע אישי.</p>
       </form>
 
       <div class="card">
@@ -64,7 +64,10 @@
       <div class="fines" id="hudFines" aria-label="קנסות">
         <span class="ticket"></span><span class="ticket"></span><span class="ticket"></span>
       </div>
-      <button class="icon-btn" id="btnMute" type="button" aria-label="השתקה">🔊</button>
+      <div class="hud-btns">
+        <button class="icon-btn" id="btnHome" type="button" aria-label="חזרה לתפריט">🏠</button>
+        <button class="icon-btn" id="btnMute" type="button" aria-label="השתקה">🔊</button>
+      </div>
     </header>
     <div class="timer" aria-label="זמן שנותר">
       <div class="timer-fill" id="timerFill"></div>
@@ -85,6 +88,18 @@
           <p class="quip" id="roundJoke"></p>
           <button class="btn primary big" id="btnNext" type="button">לסיבוב הבא</button>
           <p class="fine-print">אפשר גם ללחוץ Enter</p>
+        </div>
+      </div>
+
+      <div class="overlay" id="pauseCard" hidden>
+        <div class="dialog">
+          <h2>הפסקה</h2>
+          <p class="quip">לחזור לתפריט? הניקוד שצברת עד עכשיו יישמר בלוח, והסיבוב הנוכחי יופסק.</p>
+          <div class="btn-row">
+            <button class="btn primary" id="btnResume" type="button">המשך לשחק</button>
+            <button class="btn" id="btnLeave" type="button">לתפריט</button>
+          </div>
+          <p class="fine-print">אפשר גם ללחוץ Esc</p>
         </div>
       </div>
 

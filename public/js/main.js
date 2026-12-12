@@ -5,7 +5,7 @@ import * as Art from './art.js';
 import * as backend from './backend.js';
 import { sfx } from './audio.js';
 import { attachInput } from './input.js';
-import { W, H, PLAYER_COLOR, CAR_COLORS, CAR_TYPES, pick, rand } from './config.js';
+import { W, H, PLAYER_COLOR, CAR_COLORS, CAR_TYPES, ROUND_HINTS, pick, rand } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,6 +23,14 @@ function sanitizeNick(raw) {
   const cleaned = String(raw).replace(/[^\p{L}\p{N} _.\-]/gu, '').replace(/\s+/g, ' ').trim();
   return [...cleaned].slice(0, 15).join('');
 }
+/** מחזיר הודעת שגיאה אם הכינוי לא תקין, אחרת מחרוזת ריקה */
+function nickProblem(n) {
+  if (!n) return 'כתוב כינוי באותיות, מספרים או רווחים.';
+  if (!/[\p{L}\p{N}]/u.test(n)) return 'הכינוי חייב לכלול לפחות אות או מספר.';
+  if (n.startsWith('__') || n.endsWith('__') || n === '.' || n === '..') return 'הכינוי לא תקין. נסה כינוי אחר.';
+  return '';
+}
+const CLAIM_KEY = 'pc_claimed'; // הכינוי האחרון שתפסנו, כדי לשחרר אותו כשעוברים לכינוי חדש
 let nickname = '';
 try { nickname = sanitizeNick(localStorage.getItem(NICK_KEY) || ''); } catch (e) { /* ignore */ }
 $('nick').value = nickname;
@@ -83,12 +91,12 @@ function setText(id, v) {
 }
 
 let toastTimer = null;
-function toast(text) {
+function toast(text, kind = 'bad') {
   const el = $('toast');
   el.textContent = text;
-  el.classList.add('show');
+  el.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
 const game = new Game(canvas, {
@@ -110,12 +118,10 @@ const game = new Game(canvas, {
   onState(st) {
     $('hint').classList.toggle('off', st !== 'ready');
     if (st === 'ready') {
-      $('hint').textContent = game.round === 1
-        ? 'החלק או לחץ על חץ כדי לצאת לדרך. הטיימר מתחיל בתזוזה הראשונה.'
-        : 'מוכן? הטיימר מתחיל בתזוזה הראשונה.';
+      $('hint').textContent = ROUND_HINTS[game.round] || 'מוכן? הטיימר מתחיל בתזוזה הראשונה.';
     }
   },
-  onToast: (text) => toast(text),
+  onToast: (text, kind) => toast(text, kind),
   onRoundEnd(info) {
     $('roundSum').textContent = `קיבלת ${info.gained.toLocaleString('en-US')} נקודות\n(${info.base} בסיס + ${info.bonus} על ${info.secs} שניות) × סיבוב ${info.round}`;
     $('roundJoke').textContent = info.joke;
@@ -162,6 +168,7 @@ window.addEventListener('resize', () => current === 'game' && fit());
 function startGame() {
   $('roundCard').hidden = true;
   $('overCard').hidden = true;
+  $('pauseCard').hidden = true;
   $('overSaved').style.color = '';
   hudCache.fines = -1;
   showScreen('game');
@@ -169,18 +176,82 @@ function startGame() {
   game.start();
 }
 
-$('nickForm').addEventListener('submit', (e) => {
+function showNickError(msg) {
+  const el = $('nickErr');
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+let starting = false;
+$('nickForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (starting) return;
   const n = sanitizeNick($('nick').value);
-  $('nickErr').hidden = n.length > 0;
-  if (!n) return;
-  nickname = n;
   $('nick').value = n;
-  try { localStorage.setItem(NICK_KEY, n); } catch (err) { /* ignore */ }
+  const problem = nickProblem(n);
+  showNickError(problem);
+  if (problem) return;
+
+  starting = true;
+  const btn = $('btnStart');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'בודק את הכינוי...';
   sfx.move(); // מפעיל את האודיו אחרי מחווה של המשתמש
-  backend.warmUp();
+  try {
+    const res = await backend.claimNickname(n);
+    if (!res.ok) {
+      showNickError('הכינוי הזה כבר תפוס. נסה כינוי אחר.');
+      return;
+    }
+  } catch (err) {
+    console.error(err);
+    showNickError('לא הצלחנו לבדוק את הכינוי. בדוק חיבור לאינטרנט ונסה שוב.');
+    return;
+  } finally {
+    starting = false;
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+
+  // שחרור הכינוי הקודם שלי, כדי שלא יישאר נעול סתם
+  let prevClaim = '';
+  try { prevClaim = localStorage.getItem(CLAIM_KEY) || ''; } catch (err) { /* ignore */ }
+  if (prevClaim && backend.nickKey(prevClaim) !== backend.nickKey(n)) backend.releaseNickname(prevClaim);
+  try {
+    localStorage.setItem(CLAIM_KEY, n);
+    localStorage.setItem(NICK_KEY, n);
+  } catch (err) { /* ignore */ }
+  nickname = n;
   startGame();
 });
+
+// ---------- חזרה לתפריט באמצע משחק ----------
+function pauseGame() {
+  if (current !== 'game') return;
+  if (!$('overCard').hidden) return;
+  if (game.state === 'idle' || game.state === 'gameOver') return;
+  game.paused = true;
+  $('pauseCard').hidden = false;
+  $('btnResume').focus({ preventScroll: true });
+}
+function resumeGame() {
+  game.paused = false;
+  $('pauseCard').hidden = true;
+}
+function leaveToMenu() {
+  const score = game.score, round = game.round;
+  game.stop();
+  for (const id of ['pauseCard', 'roundCard', 'overCard']) $(id).hidden = true;
+  showScreen('start');
+  // שומרים את מה שנצבר עד כה, ורק אחרי זה מרעננים את הלוח
+  const done = score > 0 ? backend.saveScore({ nickname, score, round }).catch(() => {}) : Promise.resolve();
+  done.then(() => loadBoard($('boardStart')));
+}
+$('btnHome').addEventListener('click', pauseGame);
+$('btnResume').addEventListener('click', resumeGame);
+$('btnLeave').addEventListener('click', leaveToMenu);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
 $('btnNext').addEventListener('click', () => {
   $('roundCard').hidden = true;
@@ -189,6 +260,7 @@ $('btnNext').addEventListener('click', () => {
 $('btnAgain').addEventListener('click', startGame);
 $('btnMenu').addEventListener('click', () => {
   $('overCard').hidden = true;
+  game.stop();
   showScreen('start');
   loadBoard($('boardStart'));
 });
@@ -202,13 +274,20 @@ muteBtn.addEventListener('click', () => {
 });
 
 attachInput({
-  canvas,
+  stage: $('stage'),
   dpad: $('dpad'),
   isGameActive: () => current === 'game',
-  onMove: (dx, dy) => game.tryMove(dx, dy),
+  onMove: (dx, dy) => {
+    if (!game.paused) game.tryMove(dx, dy);
+  },
   onConfirm: () => {
-    if (!$('roundCard').hidden) $('btnNext').click();
+    if (!$('pauseCard').hidden) resumeGame();
+    else if (!$('roundCard').hidden) $('btnNext').click();
     else if (!$('overCard').hidden) $('btnAgain').click();
+  },
+  onEscape: () => {
+    if (!$('pauseCard').hidden) resumeGame();
+    else pauseGame();
   },
 });
 

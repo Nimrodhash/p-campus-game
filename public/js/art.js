@@ -308,6 +308,7 @@ export const LECTURERS = [
 
 /** מרצה במבט על, פונה ימינה כשdir=1 ושמאלה כשdir=-1. t = זמן להנפת הידיים. */
 export function drawLecturer(g, x, y, dir, t, v, paused) {
+  void paused;
   g.save();
   g.translate(x, y);
   g.scale(1.32, 1.32);
@@ -417,11 +418,41 @@ export function drawLecturer(g, x, y, dir, t, v, paused) {
     }
   }
   g.restore();
-  if (paused) {
-    g.font = '15px sans-serif';
-    g.textAlign = 'center';
-    g.fillText('💬', x, y - 30);
-  }
+}
+
+export const LECT_QUOTES = [
+  'זה יהיה במבחן!', 'יש שאלות?', 'פתחו ספר', 'נמשיך בשבוע הבא',
+  'מי רשום לקורס?', 'שקט בבקשה!', 'זה טריוויאלי', 'נחזור לזה בהמשך',
+];
+export const CAR_QUOTES = ['ביפ ביפ!', 'זוז כבר!', 'אני מאחר!', 'חנייה? חלום!', 'יאללה יאללה'];
+
+/** בועת דיבור קטנה מעל נקודה (x,y). tail בתחתית. */
+export function drawBubble(g, x, y, text, fade = 1) {
+  g.save();
+  g.globalAlpha = Math.max(0, Math.min(1, fade));
+  g.font = '700 14px Rubik, "Segoe UI", Arial, sans-serif';
+  g.direction = 'rtl';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const w = Math.ceil(g.measureText(text).width) + 16, h = 24;
+  let bx = x - w / 2;
+  bx = Math.max(3, Math.min(W - w - 3, bx));
+  const by = y - h;
+  g.fillStyle = 'rgba(0,0,0,.25)';
+  rr(g, bx + 1.5, by + 3, w, h, 9);
+  g.fill();
+  g.fillStyle = '#fffdf2';
+  rr(g, bx, by, w, h, 9);
+  g.fill();
+  g.beginPath();
+  g.moveTo(x - 5, by + h - 0.5);
+  g.lineTo(x + 1, by + h + 7);
+  g.lineTo(x + 6, by + h - 0.5);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#1b1f33';
+  g.fillText(text, bx + w / 2, by + h / 2 + 1);
+  g.restore();
 }
 
 function shadeRgb(hex, amt) {
