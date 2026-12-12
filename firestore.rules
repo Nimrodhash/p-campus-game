@@ -1,14 +1,21 @@
 rules_version = '2';
 
-// כללי אבטחה ללוח המובילים של "P בקמפוס".
-// עקרונות: כולם יכולים לקרוא. כותבים רק משתמשים מחוברים (אנונימית), רק למסמך של עצמם,
-// רק את השדות המוגדרים, ורק כשהניקוד משתפר. לא נשמר שום מידע אישי מעבר לכינוי.
+// כללי אבטחה למשחק "P בקמפוס".
+// עקרונות: כולם יכולים לקרוא את לוח המובילים. כותבים רק משתמשים מחוברים (אנונימית),
+// רק למסמכים של עצמם, רק את השדות המוגדרים. כינוי הוא ייחודי: מי שתפס אותו ראשון, הוא שלו.
+// לא נשמר שום מידע אישי מעבר לכינוי.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
       return request.auth != null;
+    }
+
+    // הכינוי שבמסמך הניקוד חייב להיות כינוי שנתפס על ידי אותו משתמש
+    function ownsNickname(nickname) {
+      return exists(/databases/$(database)/documents/nicknames/$(nickname.lower()))
+        && get(/databases/$(database)/documents/nicknames/$(nickname.lower())).data.uid == request.auth.uid;
     }
 
     function validScore(d) {
@@ -18,9 +25,10 @@ service cloud.firestore {
         && d.nickname.size() >= 1 && d.nickname.size() <= 15
         && d.score is int && d.score >= 0 && d.score <= 1000000
         && d.round is int && d.round >= 1 && d.round <= 100
-        // תקרה הגיונית: לכל היותר 440 נקודות בסיבוב, כפול מספר הסיבוב
-        && d.score <= 220 * d.round * (d.round + 1)
-        && d.updatedAt == request.time;
+        // תקרה הגיונית: עד 800 נקודות בסיבוב כפול מספר הסיבוב
+        && d.score <= 400 * d.round * (d.round + 1)
+        && d.updatedAt == request.time
+        && ownsNickname(d.nickname);
     }
 
     match /scores/{uid} {
@@ -28,10 +36,26 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid && validScore(request.resource.data);
       allow update: if signedIn() && request.auth.uid == uid
                     && validScore(request.resource.data)
-                    && request.resource.data.score > resource.data.score;
+                    && request.resource.data.score >= resource.data.score;
       allow delete: if false;
     }
 
-    // כל השאר חסום כברירת מחדל
+    // מזהה המסמך הוא הכינוי באותיות קטנות. אי אפשר לדרוס כינוי קיים של מישהו אחר.
+    match /nicknames/{nick} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+                    && request.resource.data.keys().hasOnly(['uid', 'nickname', 'createdAt'])
+                    && request.resource.data.keys().hasAll(['uid', 'nickname', 'createdAt'])
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.nickname is string
+                    && request.resource.data.nickname.size() >= 1
+                    && request.resource.data.nickname.size() <= 15
+                    && request.resource.data.nickname.lower() == nick
+                    && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      // רק הבעלים יכול לשחרר כינוי (למשל כשעוברים לכינוי חדש)
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
   }
 }
