@@ -2,7 +2,7 @@
 // בלי תלות ב-DOM מלבד ה-canvas. התקשורת עם הממשק היא דרך hooks.
 
 import {
-  T, COLS, START_ROW, START_COL, MAX_FINES, W, H, ROW_KIND, ROW_DIR,
+  T, COLS, START_ROW, START_COL, MAX_FINES, W, H, mapForRound, MAPS,
   PLAYER_COLOR, CAR_COLORS, CAR_TYPES,
   lerp, rand, pick, rowY, activeLanes, roundTime, freeStallCount, trafficSpeedFactor,
   carsPerLane, hitScale, freeHits, stealPlan, coffeeCount, COFFEE_SECONDS, COFFEE_POINTS, roundName,
@@ -23,8 +23,8 @@ export class Game {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.hooks = hooks;
-    this.bg = Art.buildBackground();
-    this.vignette = Art.buildVignette();
+    this.map = MAPS[0];
+    this.refreshArt();
     this.scale = 1;
     this.state = 'idle';
     this.time = 0;
@@ -46,6 +46,12 @@ export class Game {
     this.stalls = [];
     this.player = this.makePlayer();
     this.setState('idle');
+  }
+
+  /** טוען את הרקע והאפקט של המפה הנוכחית (גם אחרי טעינת גופן) */
+  refreshArt() {
+    this.bg = Art.getBackground(this.map);
+    this.vignette = Art.getVignette(this.map.theme.vignette);
   }
 
   setScale(s) {
@@ -75,6 +81,8 @@ export class Game {
   }
 
   newRound() {
+    this.map = mapForRound(this.round);
+    this.refreshArt();
     this.buildLanes();
     this.buildStalls();
     this.buildPickups();
@@ -87,8 +95,9 @@ export class Game {
     this.carSayT = rand(2, 4);
     this._lastTick = -1;
     this.floaters.push(
-      { x: W / 2, y: 6.2 * T, text: `סיבוב ${this.round}`, life: 2.4, max: 2.4, color: '#ffffff', size: 46, vy: 0 },
-      { x: W / 2, y: 6.2 * T + 42, text: roundName(this.round), life: 2.4, max: 2.4, color: '#ffd23f', size: 26, vy: 0 },
+      { x: W / 2, y: 6.0 * T, text: `סיבוב ${this.round}`, life: 2.6, max: 2.6, color: '#ffffff', size: 46, vy: 0 },
+      { x: W / 2, y: 6.0 * T + 40, text: this.map.name, life: 2.6, max: 2.6, color: '#ffd23f', size: 28, vy: 0 },
+      { x: W / 2, y: 6.0 * T + 70, text: roundName(this.round), life: 2.6, max: 2.6, color: '#bcd4ff', size: 20, vy: 0 },
     );
     this.setState('ready');
   }
@@ -124,11 +133,13 @@ export class Game {
   buildLanes() {
     this.lanes = [];
     this.laneByRow = {};
-    const active = new Set(activeLanes(this.round));
+    const { kinds, dirs } = this.map;
+    const active = new Set(activeLanes(this.round, this.map));
     const f = trafficSpeedFactor(this.round);
-    for (const row of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
-      const kind = ROW_KIND[row];
-      const dir = ROW_DIR[row];
+    for (let row = 1; row < START_ROW; row++) {
+      const kind = kinds[row];
+      if (kind !== 'road' && kind !== 'path') continue;
+      const dir = dirs[row];
       const lane = { row, kind, dir, active: active.has(row), items: [] };
       if (lane.active && kind === 'road') {
         const n = carsPerLane(this.round);
@@ -457,7 +468,7 @@ export class Game {
       life: 1.0, max: 1.0, color: free ? '#ffd23f' : '#ff6a77', size: 30,
     });
     if (free) this.hooks.onToast && this.hooks.onToast(joke('warn'), 'warn');
-    else this.hooks.onToast && this.hooks.onToast(joke(kind), 'bad');
+    else this.hooks.onToast && this.hooks.onToast(joke(kind, this.map.id), 'bad');
     this.setState('hit');
   }
 
@@ -489,7 +500,7 @@ export class Game {
     const base = 100, bonus = secs * 10;
     const gained = (base + bonus) * this.round;
     this.score += gained;
-    this.lastRound = { round: this.round, base, secs, bonus, gained, joke: joke('park') };
+    this.lastRound = { round: this.round, base, secs, bonus, gained, joke: joke('park', this.map.id) };
     this.parkT = 0.95;
     this.shake = 0.1;
     this.confetti((p.col + 0.5) * T, 1.1 * T, 46);

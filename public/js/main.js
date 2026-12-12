@@ -149,6 +149,14 @@ const game = new Game(canvas, {
   },
 });
 
+// אחרי שהגופן נטען מציירים מחדש את שלטי החניונים בגופן הנכון
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => {
+    Art.resetBackgrounds();
+    game.refreshArt();
+  });
+}
+
 function fit() {
   const st = $('stage');
   const aw = st.clientWidth, ah = st.clientHeight;

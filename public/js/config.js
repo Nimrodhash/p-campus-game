@@ -10,27 +10,64 @@ export const MAX_FINES = 3;
 export const W = COLS * T;
 export const H = 13 * T + 24; // 24 פיקסלים נוספים מתחת לשורת ההתחלה כדי שהרכב לא ייחתך
 
-// סוג כל שורה, מלמעלה למטה
-export const ROW_KIND = [
-  'stalls', // 0
-  'road', // 1
-  'road', // 2
-  'path', // 3  שביל הולכי רגל (מרצים)
-  'road', // 4
-  'safe', // 5  מדשאה, אזור בטוח
-  'road', // 6
-  'path', // 7
-  'road', // 8
-  'road', // 9
-  'road', // 10
-  'start', // 11
+// ---------- המפות (חניונים בבר-אילן) ----------
+// בכל מפה פריסת נתיבים שונה וערכת עיצוב שונה. מפות מתחלפות לפי מספר הסיבוב.
+// שורה 0 = חניות, שורה 5 = מדשאה בטוחה (שם נמצא הקפה), שורה 11 = התחלה.
+// kinds: סוג כל שורה. dirs: כיוון תנועה (1 ימינה, -1 שמאלה). order: סדר הפעלת הנתיבים לפי סיבוב.
+
+export const MAPS = [
+  {
+    id: 'wohl',
+    name: 'חניון וואהל',
+    kinds: ['stalls', 'road', 'road', 'path', 'road', 'safe', 'road', 'path', 'road', 'road', 'road', 'start'],
+    dirs: { 1: -1, 2: 1, 3: 1, 4: -1, 6: 1, 7: -1, 8: -1, 9: 1, 10: -1 },
+    order: [8, 7, 4, 2, 9, 3, 6, 10, 1],
+    seed: 11,
+    theme: {
+      asphalt: ['#3d424c', '#383d46'], stallAsphalt: ['#444a55', '#3a404a'],
+      paver: ['#d3cabb', '#ddd5c7'], paverStart: ['#b9b2a4', '#c4bdae'],
+      grass: ['#4f9f5c', '#3f8a4d'], hedge: ['#2c6a3d', '#3f8a4d'],
+      line: 'rgba(255,255,255,.88)', sign: { bg: '#0f4c9a', fg: '#ffffff', trim: '#ffd23f' },
+      deco: 'fountain', pathStyle: 'pavers', tint: null, night: false, vignette: 0.42,
+    },
+  },
+  {
+    id: 'yehudit',
+    name: 'חניון יהודית',
+    kinds: ['stalls', 'road', 'path', 'road', 'road', 'safe', 'road', 'road', 'path', 'road', 'road', 'start'],
+    dirs: { 1: 1, 2: -1, 3: -1, 4: 1, 6: -1, 7: 1, 8: 1, 9: -1, 10: 1 },
+    order: [9, 8, 6, 3, 4, 10, 2, 7, 1],
+    seed: 22,
+    theme: {
+      asphalt: ['#4a4341', '#433c3b'], stallAsphalt: ['#50484a', '#463f41'],
+      paver: ['#c9a98a', '#d6b898'], paverStart: ['#b5967a', '#c0a186'],
+      grass: ['#5aa04e', '#468a3e'], hedge: ['#2f6b34', '#44904a'],
+      line: 'rgba(255,226,140,.92)', sign: { bg: '#7a3b0c', fg: '#fff3d6', trim: '#ffd27a' },
+      deco: 'palms', pathStyle: 'pavers',
+      tint: [[0, 'rgba(255,178,90,.22)'], [0.55, 'rgba(255,120,80,.08)'], [1, 'rgba(90,30,110,.24)']],
+      night: false, vignette: 0.46,
+    },
+  },
+  {
+    id: 'music',
+    name: 'חניון מוזיקה',
+    kinds: ['stalls', 'road', 'road', 'road', 'path', 'safe', 'path', 'road', 'road', 'road', 'road', 'start'],
+    dirs: { 1: 1, 2: -1, 3: 1, 4: -1, 6: 1, 7: -1, 8: 1, 9: -1, 10: 1 },
+    order: [8, 6, 9, 4, 3, 7, 2, 10, 1],
+    seed: 33,
+    theme: {
+      asphalt: ['#2d3342', '#272c3a'], stallAsphalt: ['#323849', '#2a3040'],
+      paver: ['#6e7385', '#787d90'], paverStart: ['#5d6275', '#686d80'],
+      grass: ['#2f6a56', '#265a49'], hedge: ['#1f4f43', '#2f7a64'],
+      line: 'rgba(170,230,255,.92)', sign: { bg: '#1b2a6b', fg: '#ffffff', trim: '#ff7ad9' },
+      deco: 'notes', pathStyle: 'keys',
+      tint: [[0, 'rgba(10,20,70,.46)'], [1, 'rgba(6,10,40,.52)']],
+      night: true, vignette: 0.58,
+    },
+  },
 ];
 
-// כיוון תנועה בכל שורה (1 = ימינה, -1 = שמאלה)
-export const ROW_DIR = { 1: -1, 2: 1, 3: 1, 4: -1, 6: 1, 7: -1, 8: -1, 9: 1, 10: -1 };
-
-// סדר הפעלת הנתיבים: בסיבוב 1 פעילים הראשונים, ובכל סיבוב נוסף נתיב
-const LANE_ORDER = [8, 7, 4, 2, 9, 3, 6, 10, 1];
+export const mapForRound = (round) => MAPS[(round - 1) % MAPS.length];
 
 export const PLAYER_COLOR = '#ff5a36';
 export const CAR_COLORS = [
@@ -53,8 +90,8 @@ export function rowY(r) {
 // ---------- עקומת קושי ----------
 // שלושת הסיבובים הראשונים מתונים בכוונה: מעט נתיבים, תנועה איטית, הרבה חניות וזמן נדיב.
 
-export function activeLanes(round) {
-  return LANE_ORDER.slice(0, Math.min(LANE_ORDER.length, round + 2));
+export function activeLanes(round, map) {
+  return map.order.slice(0, Math.min(map.order.length, round + 2));
 }
 
 export function roundTime(round) {
@@ -113,7 +150,7 @@ export const ROUND_NAMES = {
 export const roundName = (r) => ROUND_NAMES[r] || 'מצב דוקטורט';
 
 export const ROUND_HINTS = {
-  1: 'ברוכים הבאים ליום הפתוח! הגע לשלט P כחול. המרצים חוצים בלי להסתכל, וקפה ☕ במדשאה מוסיף זמן.',
-  2: 'שבוע הרשמה: סטודנטים גונבים חניות. כשה-P נהיה אדום, מישהו עומד לתפוס אותו, אז תמהר.',
-  3: 'תקופת מבחנים: יותר תנועה בכבישים. אפשר לאסוף קפה ☕ כדי לקנות עוד זמן.',
+  1: 'חניון וואהל, 7:55 בבוקר. השלט אומר 0 פנויות, אבל אנחנו מאמינים בך. הגע ל-P הכחול, ושים לב למרצים ולקפה ☕.',
+  2: 'חניון יהודית. סטודנטים גונבים חניות: כשה-P נהיה אדום, מישהו עומד לתפוס אותו, אז תמהר.',
+  3: 'חניון מוזיקה, בלילה. שבילי הקלידים מלאים במרצים, והקפה ☕ עדיין נותן עוד זמן.',
 };

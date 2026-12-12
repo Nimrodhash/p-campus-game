@@ -1,7 +1,7 @@
 // כל הגרפיקה של המשחק מצוירת בקוד: רכבים, מרצים, חניון ורקע. אין קבצי תמונה.
 // רכבים ורקע מצוירים פעם אחת על canvas נסתר (ברזולוציה כפולה) ואז רק מועתקים בכל פריים.
 
-import { T, COLS, W, H, ROW_KIND } from './config.js';
+import { T, COLS, W, H } from './config.js';
 
 const S = 2; // כפל רזולוציה לספרייטים ולרקע
 
@@ -461,50 +461,73 @@ function shadeRgb(hex, amt) {
 
 // ---------- רקע ----------
 
-export function buildBackground() {
+const bgCache = new Map();
+const vigCache = new Map();
+
+/** רקע מוכן למפה (נשמר במטמון) */
+export function getBackground(map) {
+  let c = bgCache.get(map.id);
+  if (!c) {
+    c = buildBackground(map);
+    bgCache.set(map.id, c);
+  }
+  return c;
+}
+
+/** מנקה מטמון, למשל אחרי שהגופן נטען ואפשר לצייר שלטים נכון */
+export function resetBackgrounds() {
+  bgCache.clear();
+}
+
+const FONT = 'Rubik, "Segoe UI", Arial, sans-serif';
+
+export function buildBackground(map) {
+  const th = map.theme, kinds = map.kinds;
   const c = document.createElement('canvas');
   c.width = W * S;
   c.height = H * S;
   const g = c.getContext('2d');
   g.scale(S, S);
-  const rnd = mulberry32(2024);
+  const rnd = mulberry32(map.seed);
 
+  const last = kinds.length - 1;
   const rowTop = (r) => (r === 0 ? 0 : (r + 1) * T);
-  const rowH = (r) => (r === 0 ? 2 * T : r === ROW_KIND.length - 1 ? T + 24 : T);
+  const rowH = (r) => (r === 0 ? 2 * T : r === last ? T + 24 : T);
+  const rowMid = (r) => rowTop(r) + rowH(r) / 2;
 
-  // בסיס אספלט
-  g.fillStyle = '#383d46';
+  g.fillStyle = th.asphalt[1];
   g.fillRect(0, 0, W, H);
 
-  for (let r = 0; r < ROW_KIND.length; r++) {
-    const y = rowTop(r), h = rowH(r), kind = ROW_KIND[r];
+  for (let r = 0; r < kinds.length; r++) {
+    const y = rowTop(r), h = rowH(r), kind = kinds[r];
     if (kind === 'road') {
       const gr = g.createLinearGradient(0, y, 0, y + h);
-      gr.addColorStop(0, '#3d424c');
-      gr.addColorStop(0.5, '#383d46');
-      gr.addColorStop(1, '#3d424c');
+      gr.addColorStop(0, th.asphalt[0]);
+      gr.addColorStop(0.5, th.asphalt[1]);
+      gr.addColorStop(1, th.asphalt[0]);
       g.fillStyle = gr;
       g.fillRect(0, y, W, h);
     } else if (kind === 'stalls') {
       const gr = g.createLinearGradient(0, 0, 0, h);
-      gr.addColorStop(0, '#444a55');
-      gr.addColorStop(1, '#3a404a');
+      gr.addColorStop(0, th.stallAsphalt[0]);
+      gr.addColorStop(1, th.stallAsphalt[1]);
       g.fillStyle = gr;
       g.fillRect(0, 0, W, h);
+    } else if (kind === 'path' && th.pathStyle === 'keys') {
+      drawPianoKeys(g, y, h);
     } else if (kind === 'path' || kind === 'start') {
-      drawPavers(g, y, h, kind === 'start', rnd);
+      drawPavers(g, y, h, kind === 'start', th, rnd);
     } else if (kind === 'safe') {
-      drawGrass(g, y, h, rnd);
+      drawGrass(g, y, h, th, rnd);
     }
   }
 
-  // גרגירי אספלט
+  // גרגירי אספלט וכתמי שמן
   for (let i = 0; i < 4200; i++) {
     const x = rnd() * W, y = rnd() * H;
     g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.1)';
     g.fillRect(x, y, 1 + rnd() * 1.6, 1 + rnd() * 1.2);
   }
-  // כתמי שמן ובלאי
   for (let i = 0; i < 16; i++) {
     const x = rnd() * W, y = rnd() * H;
     const gl = g.createRadialGradient(x, y, 0, x, y, 20 + rnd() * 22);
@@ -514,9 +537,9 @@ export function buildBackground() {
     g.fillRect(x - 50, y - 50, 100, 100);
   }
 
-  // פסי הפרדה בין נתיבי כביש סמוכים + מדרכות בקצה
-  for (let r = 1; r < ROW_KIND.length; r++) {
-    const a = ROW_KIND[r - 1], b = ROW_KIND[r];
+  // פסי הפרדה בין נתיבים סמוכים ומדרכות בקצה הכביש
+  for (let r = 1; r < kinds.length; r++) {
+    const a = kinds[r - 1], b = kinds[r];
     const y = rowTop(r);
     if (a === 'road' && b === 'road') {
       g.strokeStyle = 'rgba(255,255,255,.62)';
@@ -527,32 +550,70 @@ export function buildBackground() {
       g.lineTo(W, y);
       g.stroke();
       g.setLineDash([]);
-    } else if ((a === 'road' && (b === 'path' || b === 'safe' || b === 'start')) ||
-               (b === 'road' && (a === 'path' || a === 'safe'))) {
+    } else if ((a === 'road' && b !== 'road' && b !== 'stalls') || (b === 'road' && a !== 'road' && a !== 'stalls')) {
       drawCurb(g, y, a === 'road' ? 1 : -1);
     }
   }
-  // קו הפרדה בין החניון לנתיב הראשון
   g.fillStyle = 'rgba(255,255,255,.7)';
   g.fillRect(0, 2 * T - 2, W, 3);
 
-  drawStallZone(g, rnd);
+  // שם החניון מצויר על האספלט בנתיב הראשון, כמו סימון כביש
+  g.save();
+  g.translate(W / 2, rowMid(1));
+  g.scale(1, 0.78);
+  g.font = `800 34px ${FONT}`;
+  g.direction = 'rtl';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(255,255,255,.2)';
+  g.fillText(map.name, 0, 0);
+  g.restore();
 
-  // מנורות רחוב / עציצים בפינות שורת ההתחלה
-  for (const x of [22, W - 22]) drawLamp(g, x, rowTop(11) + T * 0.5);
+  drawStallZone(g, rnd, th, map);
 
-  // תאורה עדינה מלמעלה שמאלה
-  const light = g.createLinearGradient(0, 0, W, H);
-  light.addColorStop(0, 'rgba(255,255,255,.07)');
-  light.addColorStop(1, 'rgba(0,0,0,.1)');
-  g.fillStyle = light;
+  // קישוט מדשאה לפי המפה
+  const my = rowMid(5);
+  if (th.deco === 'fountain') drawFountain(g, W / 2, my);
+  if (th.deco === 'palms') for (const px of [74, 292, 500]) drawPalm(g, px, my, rnd);
+  if (th.deco === 'notes') drawNotes(g, my, rnd);
+
+  // מנורות בפינות שורת ההתחלה (ובמפת הלילה גם על המדשאה)
+  for (const x of [22, W - 22]) drawLamp(g, x, rowTop(last) + T * 0.5);
+
+  g.fillStyle = (() => {
+    const light = g.createLinearGradient(0, 0, W, H);
+    light.addColorStop(0, 'rgba(255,255,255,.07)');
+    light.addColorStop(1, 'rgba(0,0,0,.1)');
+    return light;
+  })();
   g.fillRect(0, 0, W, H);
 
+  if (th.tint) {
+    const tg = g.createLinearGradient(0, 0, 0, H);
+    for (const [stop, col] of th.tint) tg.addColorStop(stop, col);
+    g.fillStyle = tg;
+    g.fillRect(0, 0, W, H);
+  }
+  if (th.night) {
+    // אורות רחוב: זוהר על הכביש ועמודי תאורה במדשאה
+    g.save();
+    g.globalCompositeOperation = 'screen';
+    for (const lx of [60, 192, 324, 456, 560]) {
+      for (const ly of [rowMid(2), rowMid(8)]) {
+        const gl = g.createRadialGradient(lx, ly, 0, lx, ly, 70);
+        gl.addColorStop(0, 'rgba(255,224,150,.2)');
+        gl.addColorStop(1, 'rgba(255,224,150,0)');
+        g.fillStyle = gl;
+        g.fillRect(lx - 72, ly - 72, 144, 144);
+      }
+    }
+    g.restore();
+    for (const lx of [60, 288, 516]) drawLamp(g, lx, my);
+  }
   return c;
 }
 
 function drawCurb(g, y, side) {
-  // side=1: המדרכה מתחת לקו, side=-1: מעליו
   const h = 7;
   const y0 = side === 1 ? y : y - h;
   const gr = g.createLinearGradient(0, y0, 0, y0 + h);
@@ -564,8 +625,8 @@ function drawCurb(g, y, side) {
   g.fillRect(0, side === 1 ? y0 + h : y0 - 3, W, 3);
 }
 
-function drawPavers(g, y, h, dark, rnd) {
-  const base = dark ? ['#b9b2a4', '#c4bdae'] : ['#d3cabb', '#ddd5c7'];
+function drawPavers(g, y, h, start, th, rnd) {
+  const base = start ? th.paverStart : th.paver;
   const bw = 32, bh = 16;
   for (let row = 0; row * bh < h; row++) {
     const off = row % 2 ? bw / 2 : 0;
@@ -576,7 +637,7 @@ function drawPavers(g, y, h, dark, rnd) {
       g.fillRect(x + off, y + row * bh, bw, bh);
     }
   }
-  g.strokeStyle = 'rgba(80,70,55,.28)';
+  g.strokeStyle = 'rgba(60,50,40,.28)';
   g.lineWidth = 1;
   for (let row = 0; row * bh <= h; row++) {
     g.beginPath();
@@ -591,8 +652,7 @@ function drawPavers(g, y, h, dark, rnd) {
       g.stroke();
     }
   }
-  if (dark) {
-    // משטח התחלה מסומן
+  if (start) {
     g.strokeStyle = 'rgba(255,210,63,.9)';
     g.lineWidth = 2.5;
     g.setLineDash([9, 7]);
@@ -605,10 +665,45 @@ function drawPavers(g, y, h, dark, rnd) {
   }
 }
 
-function drawGrass(g, y, h, rnd) {
+/** שביל הולכי רגל בצורת קלידי פסנתר */
+function drawPianoKeys(g, y, h) {
+  const kw = 24;
+  g.fillStyle = '#f2efe6';
+  g.fillRect(0, y, W, h);
+  const sh = g.createLinearGradient(0, y, 0, y + h);
+  sh.addColorStop(0, 'rgba(0,0,0,.14)');
+  sh.addColorStop(0.18, 'rgba(0,0,0,0)');
+  sh.addColorStop(0.85, 'rgba(0,0,0,0)');
+  sh.addColorStop(1, 'rgba(0,0,0,.2)');
+  for (let i = 0, x = 0; x < W; x += kw, i++) {
+    g.fillStyle = i % 2 ? '#ece8dc' : '#f6f3ea';
+    g.fillRect(x, y, kw, h);
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    g.fillRect(x + kw - 1, y, 1.4, h);
+  }
+  g.fillStyle = sh;
+  g.fillRect(0, y, W, h);
+  for (let i = 0, x = 0; x < W; x += kw, i++) {
+    if (![0, 1, 3, 4, 5].includes(i % 7)) continue;
+    const bx = x + kw - 7;
+    const bg = g.createLinearGradient(0, y, 0, y + h * 0.6);
+    bg.addColorStop(0, '#2a2a31');
+    bg.addColorStop(1, '#0d0d11');
+    g.fillStyle = 'rgba(0,0,0,.3)';
+    rr(g, bx + 2, y + 2, 14, h * 0.6, 2);
+    g.fill();
+    g.fillStyle = bg;
+    rr(g, bx, y, 14, h * 0.6, 2);
+    g.fill();
+    g.fillStyle = 'rgba(255,255,255,.12)';
+    g.fillRect(bx + 2, y + 2, 3, h * 0.6 - 8);
+  }
+}
+
+function drawGrass(g, y, h, th, rnd) {
   const gr = g.createLinearGradient(0, y, 0, y + h);
-  gr.addColorStop(0, '#4f9f5c');
-  gr.addColorStop(1, '#3f8a4d');
+  gr.addColorStop(0, th.grass[0]);
+  gr.addColorStop(1, th.grass[1]);
   g.fillStyle = gr;
   g.fillRect(0, y, W, h);
   for (let i = 0; i < 520; i++) {
@@ -621,9 +716,8 @@ function drawGrass(g, y, h, rnd) {
     g.arc(rnd() * W, y + 8 + rnd() * (h - 16), 1.8, 0, Math.PI * 2);
     g.fill();
   }
-  // שיחים בקצוות ובאמצע
-  for (const bx of [28, 150, 300, 430, 548]) bush(g, bx, y + 14 + rnd() * 6, 13 + rnd() * 5, rnd);
-  for (const bx of [88, 232, 372, 500]) bush(g, bx, y + h - 14 - rnd() * 6, 12 + rnd() * 5, rnd);
+  for (const bx of [28, 150, 430, 548]) bush(g, bx, y + 14 + rnd() * 6, 13 + rnd() * 5, rnd);
+  for (const bx of [88, 232, 500]) bush(g, bx, y + h - 14 - rnd() * 6, 12 + rnd() * 5, rnd);
 }
 
 function bush(g, x, y, r, rnd) {
@@ -664,22 +758,142 @@ function drawLamp(g, x, y) {
   g.fill();
 }
 
-function drawStallZone(g, rnd) {
+function drawFountain(g, x, y) {
+  g.fillStyle = 'rgba(0,0,0,.25)';
+  g.beginPath();
+  g.ellipse(x + 3, y + 5, 27, 22, 0, 0, Math.PI * 2);
+  g.fill();
+  const rim = g.createLinearGradient(x - 26, y - 26, x + 26, y + 26);
+  rim.addColorStop(0, '#e6e8ec');
+  rim.addColorStop(1, '#9aa0aa');
+  g.fillStyle = rim;
+  g.beginPath();
+  g.arc(x, y, 25, 0, Math.PI * 2);
+  g.fill();
+  const water = g.createRadialGradient(x - 6, y - 6, 2, x, y, 20);
+  water.addColorStop(0, '#bfeaff');
+  water.addColorStop(1, '#3b8fd0');
+  g.fillStyle = water;
+  g.beginPath();
+  g.arc(x, y, 20, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.55)';
+  g.lineWidth = 1.4;
+  for (const r of [8, 13, 17]) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(x, y, 3.4, 0, Math.PI * 2);
+  g.fill();
+}
+
+function drawPalm(g, x, y, rnd) {
+  g.fillStyle = 'rgba(0,0,0,.22)';
+  g.beginPath();
+  g.ellipse(x + 4, y + 6, 26, 20, 0, 0, Math.PI * 2);
+  g.fill();
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rnd() * 0.2;
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    const lg = g.createLinearGradient(0, 0, 28, 0);
+    lg.addColorStop(0, '#2d7a3f');
+    lg.addColorStop(1, '#7fd18b');
+    g.fillStyle = lg;
+    g.beginPath();
+    g.ellipse(15, 0, 15, 4.6, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(0,50,0,.35)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(2, 0);
+    g.lineTo(28, 0);
+    g.stroke();
+    g.restore();
+  }
+  g.fillStyle = '#7a5530';
+  g.beginPath();
+  g.arc(x, y, 4.5, 0, Math.PI * 2);
+  g.fill();
+}
+
+function drawNotes(g, y, rnd) {
+  const glyphs = ['♪', '♫', '♩', '♬'];
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.direction = 'ltr';
+  for (let i = 0; i < 12; i++) {
+    const x = 24 + (i / 11) * (W - 48) + (rnd() - 0.5) * 20;
+    const yy = y + (rnd() - 0.5) * 26;
+    g.save();
+    g.translate(x, yy);
+    g.rotate((rnd() - 0.5) * 0.6);
+    g.font = `${20 + Math.floor(rnd() * 8)}px "Segoe UI Symbol","Noto Sans Symbols",sans-serif`;
+    g.fillStyle = i % 3 === 0 ? 'rgba(255,122,217,.7)' : 'rgba(255,255,255,.55)';
+    g.fillText(glyphs[Math.floor(rnd() * 4)], 0, 0);
+    g.restore();
+  }
+}
+
+function drawStallZone(g, rnd, th, map) {
   // גדר חיה וגינה בראש החניון
   const hg = g.createLinearGradient(0, 0, 0, 0.42 * T);
-  hg.addColorStop(0, '#2c6a3d');
-  hg.addColorStop(1, '#3f8a4d');
+  hg.addColorStop(0, th.hedge[0]);
+  hg.addColorStop(1, th.hedge[1]);
   g.fillStyle = hg;
   g.fillRect(0, 0, W, 0.42 * T);
   for (let x = 6; x < W; x += 21) bush(g, x, 11 + rnd() * 6, 11 + rnd() * 3, rnd);
-  // אבני שפה
   g.fillStyle = '#d3d7dd';
   g.fillRect(0, 0.42 * T, W, 7);
   g.fillStyle = 'rgba(0,0,0,.3)';
   g.fillRect(0, 0.42 * T + 7, W, 3);
 
+  // שלט שם החניון
+  g.font = `800 14px ${FONT}`;
+  g.direction = 'rtl';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const tw = Math.ceil(g.measureText(map.name).width) + 30;
+  const sx = W / 2 - tw / 2 - 40;
+  g.fillStyle = 'rgba(0,0,0,.35)';
+  rr(g, sx + 2, 4, tw, 22, 6);
+  g.fill();
+  g.fillStyle = th.sign.bg;
+  rr(g, sx, 2, tw, 22, 6);
+  g.fill();
+  g.strokeStyle = th.sign.trim;
+  g.lineWidth = 2;
+  rr(g, sx + 1.5, 3.5, tw - 3, 19, 5);
+  g.stroke();
+  g.fillStyle = th.sign.fg;
+  g.fillText(map.name, sx + tw / 2, 14);
+
+  // שלט LED "פנויות: 0". בדיחה פנימית של כל נהג בקמפוס
+  const lx = W - 118;
+  g.fillStyle = 'rgba(0,0,0,.4)';
+  rr(g, lx + 2, 4, 104, 22, 4);
+  g.fill();
+  g.fillStyle = '#140707';
+  rr(g, lx, 2, 104, 22, 4);
+  g.fill();
+  g.strokeStyle = '#555a63';
+  g.lineWidth = 1.5;
+  rr(g, lx + 0.8, 2.8, 102.4, 20.4, 3.5);
+  g.stroke();
+  g.save();
+  g.shadowColor = '#ff2a2a';
+  g.shadowBlur = 6;
+  g.fillStyle = '#ff4a3d';
+  g.font = `700 12px ${FONT}`;
+  g.fillText('פנויות: 0', lx + 52, 14);
+  g.restore();
+
   // קווי חניות ובולמי גלגל
-  g.strokeStyle = 'rgba(255,255,255,.88)';
+  g.strokeStyle = th.line;
   g.lineWidth = 3;
   for (let c = 0; c <= COLS; c++) {
     g.beginPath();
@@ -694,24 +908,26 @@ function drawStallZone(g, rnd) {
     g.fill();
     g.fillStyle = 'rgba(255,255,255,.35)';
     g.fillRect(x + 18, 0.58 * T + 1, T - 36, 1.6);
-    // מספר חנייה
     g.fillStyle = 'rgba(255,255,255,.32)';
     g.font = '700 11px sans-serif';
-    g.textAlign = 'center';
+    g.direction = 'ltr';
     g.fillText(String(c + 1), x + T / 2, 1.88 * T);
   }
 }
 
-/** שכבת עומק כהה בקצוות, מצוירת מעל הכול */
-export function buildVignette() {
-  const c = document.createElement('canvas');
+/** שכבת עומק כהה בקצוות, מצוירת מעל הכול. strength = עוצמה. */
+export function getVignette(strength = 0.42) {
+  let c = vigCache.get(strength);
+  if (c) return c;
+  c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
   const gr = g.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, H * 0.78);
   gr.addColorStop(0, 'rgba(8,10,20,0)');
-  gr.addColorStop(1, 'rgba(8,10,20,.42)');
+  gr.addColorStop(1, `rgba(8,10,20,${strength})`);
   g.fillStyle = gr;
   g.fillRect(0, 0, W, H);
+  vigCache.set(strength, c);
   return c;
 }
