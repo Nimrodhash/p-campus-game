@@ -1,6 +1,6 @@
 name: Deploy to Firebase
 
-# פרסום אוטומטי ל-Firebase Hosting (והכללים של Firestore) בכל push ל-main.
+# פרסום אוטומטי ל-Firebase Hosting בכל push ל-main.
 # עד שמגדירים את שני ה-Secrets הבאים ב-GitHub, הפרסום מדולג בלי להיכשל:
 #   FIREBASE_SERVICE_ACCOUNT  תוכן קובץ ה-JSON של חשבון השירות
 #   FIREBASE_PROJECT_ID       מזהה הפרויקט ב-Firebase
@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 20
 
-      - name: Deploy hosting and Firestore rules
+      - name: Deploy hosting
         if: steps.chk.outputs.ok == 'true'
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -42,5 +42,5 @@ jobs:
         run: |
           echo "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx --yes firebase-tools@latest deploy --only hosting,firestore:rules --project "$PID" --non-interactive
+          npx --yes firebase-tools@latest deploy --only hosting --project "$PID" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
