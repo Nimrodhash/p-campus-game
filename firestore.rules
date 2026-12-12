@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// כללי אבטחה ללוח המובילים של "P בקמפוס".
+// עקרונות: כולם יכולים לקרוא. כותבים רק משתמשים מחוברים (אנונימית), רק למסמך של עצמם,
+// רק את השדות המוגדרים, ורק כשהניקוד משתפר. לא נשמר שום מידע אישי מעבר לכינוי.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function validScore(d) {
+      return d.keys().hasOnly(['nickname', 'score', 'round', 'updatedAt'])
+        && d.keys().hasAll(['nickname', 'score', 'round', 'updatedAt'])
+        && d.nickname is string
+        && d.nickname.size() >= 1 && d.nickname.size() <= 15
+        && d.score is int && d.score >= 0 && d.score <= 1000000
+        && d.round is int && d.round >= 1 && d.round <= 100
+        // תקרה הגיונית: לכל היותר 440 נקודות בסיבוב, כפול מספר הסיבוב
+        && d.score <= 220 * d.round * (d.round + 1)
+        && d.updatedAt == request.time;
+    }
+
+    match /scores/{uid} {
+      allow read: if true;
+      allow create: if signedIn() && request.auth.uid == uid && validScore(request.resource.data);
+      allow update: if signedIn() && request.auth.uid == uid
+                    && validScore(request.resource.data)
+                    && request.resource.data.score > resource.data.score;
+      allow delete: if false;
+    }
+
+    // כל השאר חסום כברירת מחדל
+  }
+}
