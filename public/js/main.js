@@ -209,7 +209,9 @@ $('nickForm').addEventListener('submit', async (e) => {
   try {
     const res = await backend.claimNickname(n);
     if (!res.ok) {
-      showNickError('הכינוי הזה כבר תפוס. נסה כינוי אחר.');
+      showNickError(res.reason === 'denied'
+        ? 'השרת סירב לשמור את הכינוי (בעיית הרשאות). זו תקלה בהגדרות, לא בכינוי.'
+        : 'הכינוי הזה כבר תפוס. נסה כינוי אחר.');
       return;
     }
   } catch (err) {

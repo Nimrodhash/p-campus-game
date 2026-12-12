@@ -53,22 +53,35 @@ export const nickKey = (nickname) => nickname.toLowerCase();
 
 /**
  * תופס כינוי. כינוי שנתפס על ידי משתמש אחד לא זמין לאף אחד אחר.
- * מחזיר { ok: true } או { ok: false, reason: 'taken' }.
+ * מחזיר { ok: true } או { ok: false, reason: 'taken' | 'denied' }.
  */
 export async function claimNickname(nickname) {
   if (mode === 'local') return { ok: true };
   const { db, fs, uid } = await init();
   const ref = fs.doc(db, 'nicknames', nickKey(nickname));
+  let snap;
   try {
-    const snap = await fs.getDoc(ref);
-    if (snap.exists()) {
-      return snap.data().uid === uid ? { ok: true } : { ok: false, reason: 'taken' };
-    }
+    snap = await fs.getDoc(ref);
+  } catch (e) {
+    // לא קריאה תקינה: זו לא "תפוס", זו בעיית הרשאות/רשת
+    if (e && e.code === 'permission-denied') return { ok: false, reason: 'denied' };
+    throw e;
+  }
+  if (snap.exists()) {
+    return snap.data().uid === uid ? { ok: true } : { ok: false, reason: 'taken' };
+  }
+  try {
     await fs.setDoc(ref, { uid, nickname, createdAt: fs.serverTimestamp() });
     return { ok: true };
   } catch (e) {
-    // מירוץ: מישהו אחר תפס את הכינוי ברגע זה, והכללים חוסמים דריסה
-    if (e && e.code === 'permission-denied') return { ok: false, reason: 'taken' };
+    if (e && e.code === 'permission-denied') {
+      // אולי מישהו תפס ברגע זה (תפוס), ואולי הכללים לא מאפשרים יצירה (denied)
+      try {
+        const again = await fs.getDoc(ref);
+        if (again.exists() && again.data().uid !== uid) return { ok: false, reason: 'taken' };
+      } catch (e2) { /* ignore */ }
+      return { ok: false, reason: 'denied' };
+    }
     throw e;
   }
 }

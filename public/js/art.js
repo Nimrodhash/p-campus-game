@@ -872,7 +872,7 @@ function drawStallZone(g, rnd, th, map) {
   g.fillStyle = th.sign.fg;
   g.fillText(map.name, sx + tw / 2, 14);
 
-  // שלט LED "פנויות: 0". בדיחה פנימית של כל נהג בקמפוס
+  // לוחית שלט LED. המספר עצמו מצויר חי במשחק (game.js), לפי החניות הפנויות
   const lx = W - 118;
   g.fillStyle = 'rgba(0,0,0,.4)';
   rr(g, lx + 2, 4, 104, 22, 4);
@@ -884,13 +884,6 @@ function drawStallZone(g, rnd, th, map) {
   g.lineWidth = 1.5;
   rr(g, lx + 0.8, 2.8, 102.4, 20.4, 3.5);
   g.stroke();
-  g.save();
-  g.shadowColor = '#ff2a2a';
-  g.shadowBlur = 6;
-  g.fillStyle = '#ff4a3d';
-  g.font = `700 12px ${FONT}`;
-  g.fillText('פנויות: 0', lx + 52, 14);
-  g.restore();
 
   // קווי חניות ובולמי גלגל
   g.strokeStyle = th.line;

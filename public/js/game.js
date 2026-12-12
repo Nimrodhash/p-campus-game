@@ -602,6 +602,7 @@ export class Game {
     ctx.drawImage(this.bg, 0, 0, W, H);
 
     this.drawStalls();
+    this.drawLed();
     for (const lane of this.lanes) {
       if (!lane.active) continue;
       if (lane.kind === 'road') this.drawRoadLane(lane);
@@ -620,6 +621,23 @@ export class Game {
       ctx.fillStyle = `rgba(255,40,60,${this.flash * 0.28})`;
       ctx.fillRect(0, 0, W, H);
     }
+  }
+
+  /** שלט LED בראש החניון: מספר החניות הפנויות באמת, מתעדכן חי */
+  drawLed() {
+    const ctx = this.ctx;
+    const n = this.stalls.filter((s) => s.state === 'free' || s.state === 'warn').length;
+    const col = n === 0 ? '#ff4a3d' : n <= 2 ? '#ffb02e' : '#4dff88';
+    ctx.save();
+    ctx.font = '700 12px Rubik, "Segoe UI", Arial, sans-serif';
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = col;
+    ctx.fillText(`פנויות: ${n}`, W - 118 + 52, 14);
+    ctx.restore();
   }
 
   drawStalls() {
