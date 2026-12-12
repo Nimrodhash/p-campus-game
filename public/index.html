@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="P בקמפוס: משחק הומוריסטי על חיפוש חנייה באוניברסיטה, עם לוח מובילים משותף.">
+  <title>P בקמפוס | משחק החנייה של האוניברסיטה</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d6df0'/%3E%3Crect x='5' y='5' width='54' height='54' rx='10' fill='none' stroke='white' stroke-width='3'/%3E%3Ctext x='32' y='47' font-size='40' font-weight='800' text-anchor='middle' fill='white' font-family='Arial'%3EP%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+
+  <!-- מסך פתיחה -->
+  <section id="screen-start" class="screen active">
+    <div class="start-wrap">
+      <header class="brand">
+        <div class="brand-row">
+          <div class="psign" aria-hidden="true">P</div>
+          <h1>בקמפוס</h1>
+        </div>
+        <p class="tagline">משחק החנייה שכל סטודנט מכיר מהחיים</p>
+        <canvas id="strip" width="640" height="150" aria-hidden="true"></canvas>
+      </header>
+
+      <div class="card" id="howto">
+        <h2>איך משחקים</h2>
+        <ul class="steps">
+          <li><span class="num">1</span><span>מזיזים את הרכב משבצת אחת בכל פעם: <b>חצים</b> או <b>WASD</b> במחשב, <b>החלקה</b> בנייד.</span></li>
+          <li><span class="num">2</span><span>מגיעים לחנייה הפנויה (<b class="mini-p">P</b>) לפני שנגמר הזמן. מהר יותר = יותר נקודות.</span></li>
+          <li><span class="num">3</span><span>נזהרים מרכבים ומרצים. כל פגיעה היא <b>קנס</b>, ו-3 קנסות מסיימים את המשחק.</span></li>
+          <li><span class="num">4</span><span>סטודנט אחר עלול לגנוב לך חנייה ברגע האחרון. כשה-P נהיה אדום, תמהר.</span></li>
+        </ul>
+      </div>
+
+      <form class="card" id="nickForm" autocomplete="off">
+        <label for="nick">הכינוי שלך (עד 15 תווים)</label>
+        <input id="nick" name="nick" maxlength="15" placeholder="למשל: הנהג האחרון" required>
+        <p class="err" id="nickErr" hidden>כתוב כינוי באותיות, מספרים או רווחים.</p>
+        <button type="submit" class="btn primary big" id="btnStart">התחל לנסוע</button>
+        <p class="fine-print">נשמר רק הכינוי והניקוד. אין איסוף של מידע אישי.</p>
+      </form>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>10 המובילים</h2>
+          <button class="link" id="btnRefresh" type="button">רענון</button>
+        </div>
+        <p class="notice" id="localNotice" hidden>מצב מקומי: לוח המובילים נשמר רק בדפדפן הזה, עד שמחברים את Firebase.</p>
+        <ol class="board" id="boardStart"><li class="muted">טוען...</li></ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- מסך משחק -->
+  <section id="screen-game" class="screen">
+    <header class="hud">
+      <div class="pill"><small>סיבוב</small><b id="hudRound">1</b></div>
+      <div class="score"><b id="hudScore">0</b><small>נקודות</small></div>
+      <div class="fines" id="hudFines" aria-label="קנסות">
+        <span class="ticket"></span><span class="ticket"></span><span class="ticket"></span>
+      </div>
+      <button class="icon-btn" id="btnMute" type="button" aria-label="השתקה">🔊</button>
+    </header>
+    <div class="timer" aria-label="זמן שנותר">
+      <div class="timer-fill" id="timerFill"></div>
+      <span id="timerText">34</span>
+    </div>
+
+    <div class="stage" id="stage">
+      <canvas id="game" aria-label="מגרש החנייה"></canvas>
+
+      <div class="hint" id="hint">החלק או לחץ על חץ כדי לצאת לדרך. הטיימר מתחיל בתזוזה הראשונה.</div>
+      <div class="toast" id="toast" role="status"></div>
+
+      <div class="overlay" id="roundCard" hidden>
+        <div class="dialog">
+          <div class="big-p">P</div>
+          <h2>חנית!</h2>
+          <p class="sum" id="roundSum"></p>
+          <p class="quip" id="roundJoke"></p>
+          <button class="btn primary big" id="btnNext" type="button">לסיבוב הבא</button>
+          <p class="fine-print">אפשר גם ללחוץ Enter</p>
+        </div>
+      </div>
+
+      <div class="overlay" id="overCard" hidden>
+        <div class="dialog wide">
+          <h2>המשחק נגמר</h2>
+          <p class="quip" id="overJoke"></p>
+          <div class="final"><b id="overScore">0</b><small>נקודות | סיבוב <span id="overRound">1</span></small></div>
+          <p class="saved" id="overSaved"></p>
+          <h3>10 המובילים</h3>
+          <ol class="board small" id="boardOver"><li class="muted">טוען...</li></ol>
+          <div class="btn-row">
+            <button class="btn primary" id="btnAgain" type="button">שוב</button>
+            <button class="btn" id="btnMenu" type="button">לתפריט</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dpad" id="dpad" aria-label="חצי כיוון">
+      <button data-dir="0,-1" class="up" aria-label="למעלה">▲</button>
+      <button data-dir="-1,0" class="left" aria-label="שמאלה">◀</button>
+      <button data-dir="0,1" class="down" aria-label="למטה">▼</button>
+      <button data-dir="1,0" class="right" aria-label="ימינה">▶</button>
+    </div>
+  </section>
+</main>
+
+<noscript><p style="padding:2rem;color:#fff">המשחק דורש JavaScript.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
